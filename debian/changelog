@@ -1,0 +1,6 @@
+pconfig (0.1.0) unstable; urgency=medium
+
+  * Primeira versão do PConfig, a central de configurações, manutenção e
+    atualizações do Perspicio OS.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Mon, 21 Dec 2026 09:00:00 -0300

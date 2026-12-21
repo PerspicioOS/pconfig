@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+
+# Preferência de verificação gravada pelo PConfig: sem ele, volta o padrão do sistema
+if [ "$1" = "purge" ]; then
+    rm -f /etc/apt/apt.conf.d/90pconfig
+fi
+
+#DEBHELPER#

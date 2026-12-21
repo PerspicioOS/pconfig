@@ -1,0 +1,58 @@
+Source: pconfig
+Section: admin
+Priority: optional
+Maintainer: Perspicio OS <contato@perspicio.invalid>
+Build-Depends: debhelper-compat (= 13),
+               cmake (>= 3.21),
+               ninja-build,
+               qt6-base-dev (>= 6.7),
+               qt6-declarative-dev (>= 6.7),
+               qt6-declarative-dev-tools (>= 6.7),
+               libkf6config-dev,
+               libkf6service-dev,
+               libpulse-dev,
+               libcrypt-dev,
+               zlib1g-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://github.com/PerspicioOS/pconfig
+Vcs-Git: https://github.com/PerspicioOS/pconfig.git
+
+Package: pconfig
+Architecture: linux-any
+Depends: ${shlibs:Depends}, ${misc:Depends},
+         packagekit,
+         pkexec,
+         polkitd,
+         libpulse0,
+         qml6-module-qtquick,
+         qml6-module-qtquick-controls,
+         qml6-module-qtquick-layouts,
+         qml6-module-qtquick-window,
+         qml6-module-qtquick-templates,
+         qml6-module-qtqml-workerscript,
+         qml6-module-perspicio-ui (>= 0.1.0),
+         qml6-module-perspicio-ui (<< 0.2~),
+         qt6-svg-plugins
+Recommends: accountsservice,
+            bluez,
+            libkscreen-bin,
+            network-manager,
+            plasma-workspace,
+            polkit-kde-agent-1,
+            power-profiles-daemon,
+            systemsettings,
+            upower,
+            xdg-desktop-portal-kde
+Suggests: pstore, pulse, pci.ids
+Description: central de configurações e atualizações do Perspicio OS
+ Reúne numa só janela as configurações essenciais do computador: aparência,
+ rede, Bluetooth, som, telas, mouse e teclado, energia, aplicativos padrão,
+ privacidade, contas, idioma e data e hora. Também procura e instala as
+ atualizações do sistema pelo APT, com histórico e aviso de reinicialização.
+ .
+ Usa os serviços que o Debian e o KDE já têm, e abre os módulos do KDE para
+ as opções avançadas. A janela nunca roda como administrador: o Polkit pede
+ autorização quando é preciso. Sem telemetria e sem serviços próprios.
+ .
+ Instalar o PConfig não remove nem substitui as Configurações do KDE.

@@ -1,0 +1,33 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Name[de]=Einstellungen
+Name[es]=Configuración
+Name[fr]=Paramètres
+Name[it]=Impostazioni
+Name[pt]=Configurações
+Name[pt_BR]=Configurações
+GenericName=PConfig
+Comment=Settings, maintenance and updates for Perspicio OS
+Comment[pt_BR]=Configurações, manutenção e atualizações do Perspicio OS
+Exec=pconfig
+TryExec=pconfig
+Icon=pconfig
+Terminal=false
+StartupNotify=true
+StartupWMClass=pconfig
+Categories=Settings;System;
+Keywords=pconfig;settings;preferences;control panel;updates;wifi;bluetooth;sound;display;painel de controle;preferências;atualizações;ajustes;rede;som;tela;
+Actions=updates;network;
+
+[Desktop Action updates]
+Name=Updates
+Name[pt]=Atualizações
+Name[pt_BR]=Atualizações
+Exec=pconfig updates
+
+[Desktop Action network]
+Name=Network and internet
+Name[pt]=Rede e internet
+Name[pt_BR]=Rede e internet
+Exec=pconfig network
