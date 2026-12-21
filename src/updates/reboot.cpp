@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include <QSysInfo>
 
 using namespace Qt::StringLiterals;
@@ -11,7 +12,11 @@ using namespace Qt::StringLiterals;
 // Comparação de versões do dpkg: letras antes de símbolos, "~" antes de tudo, números por valor
 int Reboot::compareVersions(const QString &sa, const QString &sb)
 {
-    const QByteArray ba = sa.toLatin1(), bb = sb.toLatin1();
+    // "época:versão": a época decide primeiro
+    const auto epoch = [](const QString &v) { return v.contains(u':') ? v.section(u':', 0, 0).toInt() : 0; };
+    if (epoch(sa) != epoch(sb))
+        return epoch(sa) < epoch(sb) ? -1 : 1;
+    const QByteArray ba = sa.section(u':', sa.contains(u':') ? 1 : 0).toLatin1(), bb = sb.section(u':', sb.contains(u':') ? 1 : 0).toLatin1();
     const char *a = ba.constData(), *b = bb.constData();
     const auto digit = [](char c) { return c >= '0' && c <= '9'; };
     const auto order = [&](char c) {
@@ -62,6 +67,19 @@ QString Reboot::newerKernel(const QString &running, const QStringList &installed
         if (flavour(v) == wanted && compareVersions(v, running) > 0 && (best.isEmpty() || compareVersions(v, best) > 0))
             best = v;
     return best;
+}
+
+QString Reboot::runningBuild(const QString &procVersion)
+{
+    QString text = procVersion;
+    if (text.isNull()) {
+        QFile f(u"/proc/version"_s);
+        if (f.open(QIODevice::ReadOnly))
+            text = QString::fromLatin1(f.readAll());
+    }
+    // O compilador também se identifica como "(Debian 14.2.0-19)": a do núcleo é a que traz a data
+    static const QRegularExpression build(u"\\bDebian ([0-9][^ )]*) \\(\\d{4}-\\d{2}-\\d{2}\\)"_s);
+    return build.match(text).captured(1);
 }
 
 Reboot::State Reboot::check(const QString &root)

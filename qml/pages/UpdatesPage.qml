@@ -9,12 +9,13 @@ import Perspicio.UI
 Page {
     id: page
 
-    readonly property bool installing: Updates.activity === "install"
+    readonly property bool installing: Updates.activity === "install" && !Updates.waiting
     readonly property bool busy: Updates.activity !== ""
     readonly property int count: Updates.items.length
-    readonly property int security: Updates.items.filter(i => i.kind === "security").length
+    readonly property int security: Updates.items.filter(i => i.security).length
 
     Component.onCompleted: Updates.open()
+    Component.onDestruction: Updates.close()
 
     Card {
         visible: Updates.rebootNeeded && !page.installing
@@ -29,7 +30,7 @@ Page {
         Setting {
             anchor: "check"
             strong: true
-            text: page.installing ? qsTr("Atualizando o sistema…") : Updates.activity === "refresh" ? qsTr("Procurando atualizações…")
+            text: Updates.waiting ? qsTr("Esperando a vez…") : page.installing ? qsTr("Atualizando o sistema…") : Updates.activity === "refresh" ? qsTr("Procurando atualizações…")
                 : Updates.activity === "plan" ? qsTr("Calculando o que muda…") : Updates.activity === "list" || !Updates.loaded ? qsTr("Lendo os pacotes…")
                 : Updates.error !== "" ? qsTr("Não foi possível verificar tudo")
                 : page.count === 0 ? qsTr("O sistema está atualizado") : page.count === 1 ? qsTr("1 atualização disponível") : qsTr("%1 atualizações disponíveis").arg(page.count)
@@ -37,8 +38,8 @@ Page {
                 : [page.count > 0 && Updates.totalSize > 0 ? qsTr("%1 para baixar").arg(App.bytes(Updates.totalSize)) : "",
                    isNaN(Updates.lastCheck.getTime()) ? qsTr("Os repositórios nunca foram consultados") : qsTr("Última verificação: %1").arg(Updates.lastCheck.toLocaleString(Qt.locale(), Qt.locale().dateTimeFormat(Locale.ShortFormat)))].filter(s => s !== "").join(" · ")
             PillButton { visible: !page.busy; text: qsTr("Procurar"); primary: page.count === 0; onClicked: Updates.check(true) }
-            PillButton { visible: !page.busy && page.security > 0 && page.security < page.count; text: qsTr("Só segurança"); onClicked: Updates.prepare("security") }
-            PillButton { visible: !page.busy && page.count > 0; text: qsTr("Atualizar tudo"); primary: true; onClicked: Updates.prepare("") }
+            PillButton { visible: !page.busy && page.security > 0 && page.security < page.count; text: qsTr("Só segurança"); onClicked: Updates.prepare(true) }
+            PillButton { visible: !page.busy && page.count > 0; text: qsTr("Atualizar tudo"); primary: true; onClicked: Updates.prepare(false) }
             PillButton { visible: Updates.cancelable; text: qsTr("Cancelar"); onClicked: Updates.cancel() }
         }
         Item {
@@ -49,12 +50,13 @@ Page {
         }
         Note { visible: page.installing; text: qsTr("Não desligue o computador durante a instalação.") }
         Note { visible: Updates.held > 0 && !page.busy; text: Updates.held === 1 ? qsTr("1 pacote está retido pelo sistema e não será atualizado agora.") : qsTr("%1 pacotes estão retidos pelo sistema e não serão atualizados agora.").arg(Updates.held) }
+        Note { visible: Updates.heldSecurity > 0 && !page.busy; color: Theme.danger; text: qsTr("Entre os retidos há correção de segurança. Ela só será instalada quando a retenção for desfeita (apt-mark showhold mostra os pacotes).") }
     }
 
     component Group: Card {
         id: group
         property string kind
-        readonly property var list: Updates.items.filter(i => i.kind === kind)
+        readonly property var list: Updates.items.filter(i => i.group === kind)
         property bool expanded: list.length <= 6
         visible: list.length > 0 && !page.installing
         note: qsTr("%1 · %2").arg(list.length).arg(App.bytes(list.reduce((sum, i) => sum + i.size, 0)))
@@ -73,7 +75,7 @@ Page {
                     anchors.rightMargin: 12
                     spacing: 1
                     Label { width: parent.width; text: row.modelData.name }
-                    Label { width: parent.width; dim: true; font.pixelSize: Theme.fontCaption; text: (row.modelData.from ? row.modelData.from + "  →  " : "") + row.modelData.to }
+                    Label { width: parent.width; dim: true; font.pixelSize: Theme.fontCaption; text: (row.modelData.from ? row.modelData.from + "  →  " : "") + row.modelData.to + (row.modelData.security && group.kind === "kernel" ? "  ·  " + qsTr("correção de segurança") : "") }
                 }
                 Label { id: size; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; dim: true; text: row.modelData.size > 0 ? App.bytes(row.modelData.size) : "" }
             }
@@ -82,7 +84,9 @@ Page {
     }
     Group { kind: "security"; title: qsTr("Segurança") }
     Group { kind: "kernel"; title: qsTr("Kernel") }
-    Group { kind: "other"; title: qsTr("Demais pacotes") }
+    Group { kind: "driver"; title: qsTr("Drivers e firmware") }
+    Group { kind: "system"; title: qsTr("Sistema") }
+    Group { kind: "app"; title: qsTr("Aplicativos") }
 
     Card {
         title: qsTr("Verificação automática")
@@ -123,9 +127,12 @@ Page {
     }
     Card {
         Setting {
-            text: qsTr("Aplicativos")
-            description: qsTr("Aplicativos Flatpak e a loja continuam na PStore. As atualizações de pacotes DEB aparecem nos dois.")
-            PillButton { visible: App.hasProgram("pstore"); text: qsTr("Abrir a PStore"); onClicked: App.launch("pstore") }
+            id: storeRow
+            readonly property bool store: App.hasProgram("pstore")
+            text: Updates.storeApps === 0 ? qsTr("Aplicativos") : Updates.storeApps === 1 ? qsTr("1 aplicativo tem atualização na PStore") : qsTr("%1 aplicativos têm atualização na PStore").arg(Updates.storeApps)
+            description: store ? qsTr("A PStore atualiza os aplicativos. As correções de segurança deles também aparecem aqui.")
+                               : qsTr("A PStore não está instalada: as atualizações dos aplicativos DEB aparecem aqui.")
+            PillButton { visible: storeRow.store; text: qsTr("Abrir a PStore"); onClicked: App.launch("pstore") }
         }
     }
 

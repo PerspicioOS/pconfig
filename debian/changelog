@@ -1,3 +1,14 @@
+pconfig (0.1.1) unstable; urgency=medium
+
+  * Aplicativos nativos com os nomes atuais: PImage, PText e PMedia.
+  * Aplicativos padrão conforme o XDG/MIME, preservando escolhas à parte.
+  * Aplicativos se atualizam na PStore; sistema, segurança, kernel, drivers e
+    firmware, no PConfig.
+  * Correções de segurança do kernel, pacotes retidos e serviço de pacotes
+    ocupado tratados; o resultado da instalação é conferido no sistema.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Mon, 21 Dec 2026 18:00:00 -0300
+
 pconfig (0.1.0) unstable; urgency=medium
 
   * Primeira versão do PConfig, a central de configurações, manutenção e

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(PConfig VERSION 0.1.0 LANGUAGES CXX
+project(PConfig VERSION 0.1.1 LANGUAGES CXX
         DESCRIPTION "Perspicio Configuration - settings, maintenance and updates for Perspicio OS")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -7,6 +7,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 option(PCONFIG_BUILD_TESTS "Compilar os testes automáticos" ON)
+# A pasta de testes é opcional: sem ela, o aplicativo compila do mesmo jeito
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+    set(PCONFIG_BUILD_TESTS OFF)
+endif()
 
 find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui DBus Qml Quick QuickControls2)
 find_package(KF6Config 6.0 REQUIRED)        # configurações do KDE
@@ -44,6 +48,7 @@ qt_add_qml_module(pconfigui
         src/modules/region.h src/modules/region.cpp
         src/updates/packagekit.h src/updates/packagekit.cpp
         src/updates/apthistory.h src/updates/apthistory.cpp
+        src/updates/classify.h src/updates/classify.cpp
         src/updates/reboot.h src/updates/reboot.cpp
         src/updates/recovery.h src/updates/recovery.cpp
         src/updates/updates.h src/updates/updates.cpp
@@ -83,7 +88,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/org.perspicioos.pconfig.policy DESTINA
 install(FILES data/pconfig.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES assets/icons/pconfig.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
+enable_testing()
 if(PCONFIG_BUILD_TESTS)
-    enable_testing()
     add_subdirectory(tests)
 endif()

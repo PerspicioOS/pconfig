@@ -1,47 +1,52 @@
-# Relatório — PConfig 0.1.0
+# Relatório — PConfig 0.1.1
 
 ## Ambiente
 
-Não foi um Debian 13. Foi uma máquina virtual com 2 núcleos, sem placa de vídeo, com Plasma 6.4 e
-KWin/Wayland reais (Ubuntu 25.10, Qt 6.9.2). O código C++ também foi conferido contra o Qt 6.8.4, da série
-do Debian 13; a interface não rodou nele. As chaves de configuração vieram do código do Plasma 6.3.
+Não foi um Debian 13. O pacote foi compilado no Ubuntu 25.04, que tem a mesma série do Qt (6.8) e a mesma glibc
+(2.41); ele pede no máximo o Qt 6.8.2, que é o do Debian 13. As 14 seções abriram nele, sem tela.
+O uso foi testado com Plasma 6.4 e KWin/Wayland reais (Ubuntu 25.10, Qt 6.9.2), numa máquina virtual sem placa de vídeo.
 
-## Desempenho
+## Testado na 0.1.1
 
-| Medida | Resultado |
-|---|---|
-| Abrir até a primeira imagem, arquivos já em cache | 131 a 173 ms (8 aberturas) |
-| Memória (PSS) | 31 a 33 MiB na maioria das seções; 50 MiB em Aparência, pelas miniaturas |
-| CPU parado, 6 s | 0 |
-| Tamanho instalado | 2,2 MiB |
-
-## Testado com os serviços reais
+As atualizações usaram o PackageKit real e um repositório APT local assinado, com pacotes de teste para kernel,
+firmware e aplicativo, e correções reais do `sed` e do `vim`.
 
 | Item | Resultado |
 |---|---|
-| Atualizações | 16 pacotes baixados e instalados pela interface; busca nos repositórios; histórico |
-| APT ocupado por outro programa | a atualização é recusada com aviso, sem alterar nada |
-| Sem autorização | atualizar, mudar a frequência e trocar a senha foram recusados, sem alterar nada |
-| Rede por cabo e DNS | ligar, desligar e trocar o DNS sem derrubar a conexão; rotas e segredo da VPN preservados |
-| Som | volume, mudo e troca de saída, mantendo o equilíbrio entre os lados |
-| Telas | escala, posição, principal, ligar e desligar com duas telas; desfaz em 15 s ou ao fechar |
-| Aparência | tema, cor de destaque, fontes e papel de parede |
-| Contas | criar, renomear, foto, senha, tipo e remover; a última conta de administrador é protegida |
-| Teclado, energia, aplicativos, privacidade, idioma | gravados e relidos |
-| Rede externa | nenhuma conexão feita pelo próprio PConfig (`strace`) |
+| “Só segurança”, com kernel | instalado e conferido com `dpkg`; aviso de reinício apareceu |
+| Serviço que termina sem instalar | mostrado como falha, com os pacotes que ficaram; sem aviso de reinício indevido |
+| PackageKit ocupado | esperou, refez a lista e pediu confirmação de novo; cancelar a espera não alterou nada |
+| Bloqueio do APT preso por outro programa | recusado com aviso, sem alterar nada |
+| Pacotes retidos | contados, com destaque quando há correção de segurança |
+| Com e sem a PStore | o aplicativo de teste sai da lista com ela e volta sem ela |
+| Aplicativos padrão | PImage, PText e outros gravados no `mimeapps.list`; valores confirmados com `gio mime` |
+| Preferência antiga para o Iris | aparece como PImage |
+| Atualizar da 0.1.0 para a 0.1.1 | instalado por cima |
 | Testes automáticos | 2 conjuntos, todos passam |
 
-## Testado só com simulação
+| Medida | 0.1.1 | 0.1.0 |
+|---|---|---|
+| Abrir até a primeira imagem, 8 aberturas | 158 a 239 ms | 131 a 173 ms |
+| Memória (PSS), maioria das seções | 35 a 36 MiB | 31 a 33 MiB |
+| Memória (PSS), Aparência | 51 MiB | 50 MiB |
+| CPU parado, 6 s | 0 | 0 |
 
-Wi-Fi, Bluetooth, bateria, modo de energia e data e hora usaram serviços simulados.
+A 0.1.1 foi medida com o pacote feito para o Qt 6.8 rodando no Qt 6.9; a 0.1.0 tinha sido compilada no próprio
+6.9. A comparação, por isso, não isola o efeito do código novo.
+
+## Testado na 0.1.0 e não repetido
+
+Rede por cabo e DNS, som, telas, aparência, contas, teclado, energia, privacidade, idioma e recusa sem autorização.
+Wi-Fi, Bluetooth, bateria, modo de energia e data e hora só foram testados com serviços simulados.
 
 ## Não testado
 
 - Debian 13, o Dell Latitude 3400 e a janela de senha do Polkit no KDE.
-- Mouse e touchpad: não havia nenhum no ambiente. A seção segue a interface do KWin 6.3.
-- Desfoque: o KWin não o oferecia sem placa de vídeo. Ligar, desligar e mudar a intensidade falta conferir.
-- Atualização real de kernel e o botão “Só segurança”. A classificação foi testada automaticamente.
-- Cancelar uma atualização no meio, conectar uma VPN e código de pareamento do Bluetooth.
+- Atualização de um kernel de verdade seguida de reinício: os pacotes de kernel eram de teste.
+- A PStore de verdade aberta ao mesmo tempo: o outro uso dos pacotes veio do `pkcon`, pelo mesmo PackageKit.
+- Os PImage, PText e PMedia instalados: foram usados atalhos de teste com os mesmos nomes.
+- Mouse, touchpad, desfoque, VPN e código de pareamento do Bluetooth.
+- Cancelar durante a instalação.
 
 ## Limitações
 

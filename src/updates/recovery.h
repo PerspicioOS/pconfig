@@ -11,7 +11,7 @@
 // versão futura. A central de atualizações já chama beforeChange() antes de alterar pacotes e
 // afterChange() no fim; quem implementar esta interface não precisa mexer nela.
 //
-// Na 0.1.0 não existe nenhuma implementação: createRecoveryProvider() devolve vazio, a interface não
+// Ainda não existe nenhuma implementação: createRecoveryProvider() devolve vazio, a interface não
 // mostra nada sobre restauração, e nenhum disco, sistema de arquivos ou inicialização é tocado.
 class RecoveryProvider
 {

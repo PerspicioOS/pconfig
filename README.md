@@ -1,7 +1,7 @@
 # PConfig
 
 **Perspicio Configuration**: a central de configurações, manutenção e atualizações do **Perspicio OS**
-(versão 0.1.0). C++17, Qt 6, QML e Perspicio UI. Licença MIT.
+(versão 0.1.1). C++17, Qt 6, QML e Perspicio UI. Licença MIT.
 
 ![Aparência](docs/imagens/aparencia.png)
 
@@ -11,7 +11,7 @@ Precisa do Perspicio UI (`qml6-module-perspicio-ui`), já usado pelos outros apl
 
 ```sh
 ./build-deb.sh                          # instala o necessário para compilar e gera o .deb
-sudo apt install ../pconfig_0.1.0_amd64.deb
+sudo apt install ../pconfig_0.1.1_amd64.deb
 ```
 
 Só compilar e testar: `./build.sh`. As Configurações do KDE não são removidas nem alteradas.
@@ -22,7 +22,9 @@ Só compilar e testar: `./build.sh`. As Configurações do KDE não são removid
 - **Teclado:** Ctrl+F pesquisar, Ctrl+PgUp e Ctrl+PgDn mudar de seção, Ctrl+Q sair.
 - **Abrir no KDE:** leva ao módulo do KDE, para as opções que ainda não estão no PConfig.
 - **Telas:** toda mudança se desfaz sozinha em 15 segundos se não for confirmada.
-- **Atualizações:** usa o PackageKit, o mesmo serviço da PStore, então as duas não operam ao mesmo tempo.
+- **Atualizações:** sistema, segurança, kernel, drivers e firmware. Os aplicativos se atualizam na PStore, se ela
+  estiver instalada. As duas usam o PackageKit: se uma está ocupada, a outra espera ou avisa.
+- **Aplicativos padrão:** gravados no `mimeapps.list` do usuário, o arquivo padrão do XDG.
 
 ## Como funciona
 
@@ -35,5 +37,9 @@ Só compilar e testar: `./build.sh`. As Configurações do KDE não são removid
 
 Cada módulo só é criado quando sua seção é aberta. Preferências do próprio PConfig:
 `~/.config/Perspicio/PConfig.conf`. Sem telemetria.
+
+**Futuro repositório do Perspicio OS:** nada está configurado. Quando existir, o PConfig o usará sem mudança no
+código, desde que seja assinado, publique as correções num conjunto terminado em `-security` e traga os dados
+AppStream dos aplicativos. Pacotes sem assinatura válida são recusados.
 
 Medições e limitações: [docs/RELATORIO.md](docs/RELATORIO.md).

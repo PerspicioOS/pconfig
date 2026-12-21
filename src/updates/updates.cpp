@@ -4,14 +4,20 @@
 
 #include "app/app.h"
 #include "apthistory.h"
+#include "classify.h"
 #include "core/bus.h"
 #include "reboot.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QLocale>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QStandardPaths>
+#include <QSysInfo>
+#include <QThreadPool>
 #include <algorithm>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -39,19 +45,17 @@ Updates::Updates(QObject *parent)
     , m_recovery(createRecoveryProvider())
     , m_lastCheck(lastRefresh())
 {
+    m_retry.setSingleShot(true);
+    m_retry.setInterval(5000);
+    connect(&m_retry, &QTimer::timeout, this, [this] { checkFree(true); });
+    m_relist.setSingleShot(true);
+    m_relist.setInterval(1000);
+    connect(&m_relist, &QTimer::timeout, this, [this] { if (m_open) check(false); });
+    QDBusConnection bus = QDBusConnection::systemBus();
+    const Bus::Target &pk = packageKit();
+    bus.connect(pk.service, pk.path, pk.iface, u"TransactionListChanged"_s, this, SLOT(onTransactionsChanged(QStringList)));
+    bus.connect(pk.service, pk.path, pk.iface, u"UpdatesChanged"_s, this, SLOT(onUpdatesChanged()));
     readReboot();
-}
-
-QString Updates::kindOf(uint info, const QString &id)
-{
-    const QString name = id.section(u';', 0, 0);
-    static const QRegularExpression kernel(u"^linux-(image|headers|modules|kbuild|base|binary|generic|libc-dev)"_s);
-    if (kernel.match(name).hasMatch())
-        return u"kernel"_s;
-    // O Debian publica correções de segurança em repositórios próprios ("...-security")
-    if (info == Pk::Security || id.section(u';', 3, 3).contains("security"_L1, Qt::CaseInsensitive))
-        return u"security"_s;
-    return u"other"_s;
 }
 
 void Updates::setActivity(const QString &a)
@@ -83,6 +87,7 @@ void Updates::track(PkTransaction *t)
 
 void Updates::open()
 {
+    m_open = true;
     readReboot();
     if (m_autoCheck < 0)
         readAutoCheck();
@@ -90,23 +95,57 @@ void Updates::open()
         check(false);
 }
 
-// Se a PStore, o Discover ou outro programa estiver usando o serviço de pacotes, avisa e não começa
-void Updates::whenFree(std::function<void()> action)
+// O PackageKit faz uma operação por vez. Se a PStore, o Discover ou outro programa o estiver usando, espera
+// a vez, com como desistir. "waited" avisa que os pacotes podem ter mudado enquanto isso.
+void Updates::whenFree(std::function<void(bool)> action)
 {
-    Bus::call(packageKit(), u"GetTransactionList"_s, {}, this, [this, action = std::move(action)](const Bus::Reply &r) {
+    m_waiting = std::move(action);
+    m_queued = false;
+    checkFree(false);
+}
+
+void Updates::checkFree(bool waited)
+{
+    if (!m_waiting)
+        return;
+    Bus::call(packageKit(), u"GetTransactionList"_s, {}, this, [this, waited](const Bus::Reply &r) {
+        if (!m_waiting)
+            return;                 // a pessoa desistiu
         if (!r.ok()) {
+            m_waiting = {};
             setActivity({});
             m_error = tr("O serviço de pacotes (PackageKit) não está disponível.");
             m_loaded = true;
             emit itemsChanged();
-        } else if (!r.value().toStringList().isEmpty()) {
-            setActivity({});
-            emit failed(tr("Outra operação está em andamento"),
-                        tr("A PStore ou outro programa está instalando ou verificando pacotes. Espere terminar e tente de novo."), {});
+        } else if (r.value().toStringList().isEmpty()) {
+            m_retry.stop();
+            const auto action = std::exchange(m_waiting, {});
+            m_status.clear();
+            emit progressChanged();
+            action(waited);
         } else {
-            action();
+            m_queued = true;
+            m_status = tr("A PStore ou outro programa está usando os pacotes. A vez chega sozinha quando ele terminar.");
+            emit progressChanged();
+            m_retry.start();        // garantia, caso o aviso do serviço se perca
         }
     });
+}
+
+void Updates::onTransactionsChanged(const QStringList &running)
+{
+    if (m_waiting && running.isEmpty())
+        checkFree(true);
+}
+
+// Outro programa mudou os pacotes ou os catálogos: a lista mostrada ficou velha
+void Updates::onUpdatesChanged()
+{
+    if (!m_activity.isEmpty() || (m_sinceOwn.isValid() && m_sinceOwn.elapsed() < 10000))
+        return;                     // foi daqui, e a lista já está sendo ou acabou de ser refeita
+    m_loaded = false;
+    if (m_open)
+        m_relist.start();
 }
 
 void Updates::check(bool refresh)
@@ -119,7 +158,7 @@ void Updates::check(bool refresh)
         return;
     }
     setActivity(u"refresh"_s);
-    whenFree([this] {
+    whenFree([this](bool) {
         track(PkTransaction::start(u"RefreshCache"_s, {false}, true, this, [this](const PkTransaction::Result &r) {
             if (r.cancelled) {
                 setActivity({});
@@ -132,35 +171,113 @@ void Updates::check(bool refresh)
     });
 }
 
-void Updates::list()
+void Updates::list(std::function<void()> then)
 {
+    m_afterList = std::move(then);
     PkTransaction::start(u"GetUpdates"_s, {QVariant::fromValue(Pk::FilterNone)}, false, this, [this](const PkTransaction::Result &r) {
         m_items.clear();
-        m_held = 0;
+        m_heldNames.clear();
+        m_held = m_heldSecurity = m_storeApps = 0;
         m_totalSize = 0;
         if (!r.ok && m_error.isEmpty())
             m_error = r.error;
         for (const PkPackage &p : r.packages) {
             if (p.info == Pk::Blocked) {
-                ++m_held;
+                m_heldNames.append(p.name());
                 continue;
             }
             m_items.append(QVariantMap{{u"id"_s, p.id}, {u"name"_s, p.name()}, {u"summary"_s, p.summary},
                                        {u"from"_s, QString()}, {u"to"_s, p.version()}, {u"size"_s, 0.0},
-                                       {u"kind"_s, kindOf(p.info, p.id)}});
+                                       {u"security"_s, p.info == Pk::Security}});
         }
-        const auto rank = [](const QVariant &v) {
-            const QString k = v.toMap().value(u"kind"_s).toString();
-            return k == "security"_L1 ? 0 : k == "kernel"_L1 ? 1 : 2;
-        };
-        std::stable_sort(m_items.begin(), m_items.end(), [&](const QVariant &a, const QVariant &b) {
-            const int ra = rank(a), rb = rank(b);
-            return ra != rb ? ra < rb : a.toMap().value(u"name"_s).toString() < b.toMap().value(u"name"_s).toString();
-        });
-        if (m_items.isEmpty())
+        if (!r.ok)
             finishList();
         else
-            addVersionsAndSizes();
+            classify([this] { if (m_items.isEmpty()) finishList(); else addVersionsAndSizes(); });
+    });
+}
+
+// Saída de um comando do APT, sem travar a interface; vazia se ele falhar
+static void readOutput(QObject *context, const QString &program, const QStringList &args, std::function<void(const QString &)> done)
+{
+    auto *p = new QProcess(context);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(u"LC_ALL"_s, u"C"_s);            // o formato é lido por programa
+    p->setProcessEnvironment(env);
+    p->setStandardErrorFile(QProcess::nullDevice());
+    const auto finished = [p, done = std::move(done)] {
+        p->deleteLater();
+        done(QString::fromUtf8(p->readAllStandardOutput()));
+    };
+    QObject::connect(p, &QProcess::finished, context, finished);
+    QObject::connect(p, &QProcess::errorOccurred, context, [finished](QProcess::ProcessError e) { if (e == QProcess::FailedToStart) finished(); });
+    p->start(program, args);
+}
+
+// Junta o que diz o APT (segurança) e o AppStream (aplicativos), e separa a parte da PStore
+void Updates::classify(std::function<void()> then)
+{
+    const int serial = ++m_serial;
+    QStringList names, queries;
+    for (const QVariant &v : std::as_const(m_items)) {
+        const QString id = v.toMap().value(u"id"_s).toString(), arch = id.section(u';', 2, 2);
+        names.append(id.section(u';', 0, 0));
+        queries.append(arch.isEmpty() || arch == "all"_L1 ? names.constLast() : names.constLast() + u':' + arch);
+    }
+    const auto apply = [this, serial, then = std::move(then)](const Classify::Policy &policy, const QSet<QString> &apps) {
+        if (serial != m_serial)
+            return;
+        const QSet<QString> &fixes = policy.security;
+        // Sem a PStore, os aplicativos também são atualizados aqui, para ninguém ficar sem atualização
+        const bool store = !QStandardPaths::findExecutable(u"pstore"_s).isEmpty();
+        QVariantList kept;
+        for (const QVariant &v : std::as_const(m_items)) {
+            QVariantMap m = v.toMap();
+            const QString name = m.value(u"name"_s).toString();
+            const bool security = m.value(u"security"_s).toBool() || fixes.contains(name)
+                || fixes.contains(name + u':' + m.value(u"id"_s).toString().section(u';', 2, 2));
+            const QString area = Classify::area(name);
+            const bool app = area == "system"_L1 && apps.contains(name);
+            // Correção de segurança nunca depende de abrir outro programa
+            if (app && !security && store) {
+                ++m_storeApps;
+                continue;
+            }
+            m[u"security"_s] = security;
+            m[u"group"_s] = area == "kernel"_L1 ? area : security ? u"security"_s : app ? u"app"_s : area;
+            kept.append(m);
+        }
+        static const QStringList order{u"security"_s, u"kernel"_s, u"driver"_s, u"system"_s, u"app"_s};
+        std::stable_sort(kept.begin(), kept.end(), [](const QVariant &a, const QVariant &b) {
+            const QVariantMap x = a.toMap(), y = b.toMap();
+            const qsizetype rx = order.indexOf(x.value(u"group"_s).toString()), ry = order.indexOf(y.value(u"group"_s).toString());
+            return rx != ry ? rx < ry : x.value(u"name"_s).toString() < y.value(u"name"_s).toString();
+        });
+        m_items = kept;
+        for (const QString &name : std::as_const(m_heldNames)) {
+            m_held += policy.pending.contains(name) ? 1 : 0;
+            m_heldSecurity += fixes.contains(name) ? 1 : 0;
+        }
+        then();
+    };
+
+    const auto finish = [this, names, apply](const QString &output) {
+        const Classify::Policy policy = Classify::readPolicy(output);
+        QThreadPool::globalInstance()->start([self = QPointer<Updates>(this), names, policy, apply] {
+            const QSet<QString> apps = Classify::applications(names);
+            QMetaObject::invokeMethod(qApp, [self, policy, apps, apply] { if (self) apply(policy, apps); });
+        });
+    };
+    // O PackageKit não diz nada sobre pacotes retidos com "apt-mark hold": uma correção de segurança
+    // poderia ficar de fora sem ninguém saber
+    readOutput(this, u"apt-mark"_s, {u"showhold"_s}, [this, queries, finish](const QString &holds) {
+        m_heldNames += holds.split(u'\n', Qt::SkipEmptyParts);
+        m_heldNames.removeDuplicates();
+        const QStringList all = queries + m_heldNames;
+        if (all.isEmpty())
+            finish({});
+        else
+            readOutput(this, u"apt-cache"_s, QStringList{u"policy"_s} + all, finish);
     });
 }
 
@@ -204,25 +321,35 @@ void Updates::finishList()
     m_loaded = true;
     m_lastCheck = lastRefresh();
     readReboot();
+    m_sinceOwn.start();
     setActivity({});
     emit itemsChanged();
+    if (const auto then = std::exchange(m_afterList, {}))
+        then();
 }
 
-void Updates::prepare(const QString &kind)
+void Updates::prepare(bool securityOnly)
 {
     if (!m_activity.isEmpty())
         return;
     QStringList ids;
     for (const QVariant &v : std::as_const(m_items)) {
         const QVariantMap m = v.toMap();
-        if (kind.isEmpty() || m.value(u"kind"_s) == kind)
+        if (!securityOnly || m.value(u"security"_s).toBool())
             ids.append(m.value(u"id"_s).toString());
     }
     if (ids.isEmpty())
         return;
+    m_planSecurity = securityOnly;
     setActivity(u"plan"_s);
     m_error.clear();
-    whenFree([this, ids] {
+    whenFree([this, ids, securityOnly](bool waited) {
+        if (waited) {
+            // Os pacotes podem ter mudado: relê a lista antes de calcular
+            setActivity(u"list"_s);
+            list([this, securityOnly] { prepare(securityOnly); });
+            return;
+        }
         PkTransaction::start(u"UpdatePackages"_s, {QVariant::fromValue(Pk::OnlyTrusted | Pk::Simulate), ids}, false, this,
                              [this, ids](const PkTransaction::Result &r) {
             if (!r.ok) {
@@ -238,13 +365,14 @@ void Updates::prepare(const QString &kind)
                 } else {
                     needed.append(p.id);
                     changing.append(p.name());
-                    if (p.info == Pk::Installing)
+                    // Pacotes novos que já estavam na lista (um núcleo novo, por exemplo) não são surpresa
+                    if (p.info == Pk::Installing && !ids.contains(p.id))
                         added.append(p.name());
                 }
             }
             m_plan = ids;
             m_change = {tr("Atualização do sistema"), changing + removed,
-                        std::any_of(needed.cbegin(), needed.cend(), [](const QString &id) { return kindOf(0, id) == "kernel"_L1; })};
+                        std::any_of(needed.cbegin(), needed.cend(), [](const QString &id) { return Classify::area(id.section(u';', 0, 0)) == "kernel"_L1; })};
             const auto ready = [this, added, removed, count = ids.size()](qreal size) {
                 setActivity({});
                 emit planReady({{u"count"_s, int(count)}, {u"added"_s, added}, {u"removed"_s, removed},
@@ -269,7 +397,15 @@ void Updates::install()
     if (m_plan.isEmpty() || !m_activity.isEmpty())
         return;
     setActivity(u"install"_s);
-    whenFree([this] {
+    whenFree([this](bool waited) {
+        if (waited) {
+            // O que a pessoa aprovou pode não valer mais: calcula e pergunta de novo
+            m_plan.clear();
+            App::notify(tr("Outro programa mudou os pacotes. Confira de novo o que será instalado."));
+            setActivity(u"list"_s);
+            list([this, security = m_planSecurity] { prepare(security); });
+            return;
+        }
         if (!m_recovery) {
             run();
             return;
@@ -291,30 +427,58 @@ void Updates::run()
     m_plan.clear();
     // OnlyTrusted: um pacote sem assinatura válida interrompe tudo antes de instalar
     track(PkTransaction::start(u"UpdatePackages"_s, {QVariant::fromValue(Pk::OnlyTrusted), ids}, true, this,
-                               [this, count = ids.size()](const PkTransaction::Result &r) {
-        if (m_recovery)
-            m_recovery->afterChange(m_change, r.ok);
-        if (r.restartNeeded)
-            m_settings.setValue("updates/restartBoot", Reboot::bootId());
-        if (r.ok)
-            emit installed(int(count));
-        else if (r.cancelled)
-            App::notify(tr("Atualização cancelada."));
-        else
-            emit failed(tr("A atualização não foi concluída"), r.error, r.details);
+                               [this, ids](const PkTransaction::Result &r) {
         // Mostra o que o sistema realmente tem agora, tenha dado certo ou não
         m_error.clear();
         setActivity(u"list"_s);
-        list();
-        if (!m_history.isEmpty())
-            loadHistory();
+        list([this, ids, r] { finishInstall(ids, r); });
     }));
+}
+
+// O serviço pode dizer que terminou sem ter instalado: só vale o que saiu da lista de atualizações
+void Updates::finishInstall(const QStringList &ids, const PkTransaction::Result &r)
+{
+    QStringList missing;
+    for (const QVariant &v : std::as_const(m_items))
+        if (ids.contains(v.toMap().value(u"id"_s).toString()))
+            missing.append(v.toMap().value(u"name"_s).toString());
+    const bool verified = m_error.isEmpty();        // a lista pôde ser relida
+    const bool ok = r.ok && verified && missing.isEmpty();
+    if (m_recovery)
+        m_recovery->afterChange(m_change, ok);
+    // Parte dos pacotes que pedem reinício não avisa o serviço
+    const QStringList changed = m_change.packages;
+    if (r.restartNeeded || (ok && std::any_of(changed.cbegin(), changed.cend(), Classify::needsRestart))) {
+        m_settings.setValue("updates/restartBoot", Reboot::bootId());
+        updateReboot();
+    }
+    if (ok)
+        emit installed(int(ids.size()));
+    else if (r.cancelled)
+        App::notify(tr("Atualização cancelada."));
+    else if (!r.ok)
+        emit failed(tr("A atualização não foi concluída"), r.error, r.details);
+    else if (!verified)
+        emit failed(tr("Não foi possível conferir a atualização"), m_error, {});
+    else
+        emit failed(tr("A atualização não foi concluída"),
+                    tr("O serviço de pacotes terminou sem informar erro, mas %1 de %2 pacotes continuam na versão antiga. Reinicie o computador e tente de novo.")
+                        .arg(missing.size()).arg(ids.size()), missing.join(u", "_s));
+    if (!m_history.isEmpty())
+        loadHistory();
 }
 
 void Updates::cancel()
 {
     if (!cancelable())
         return;
+    if (m_waiting) {
+        m_waiting = {};
+        m_retry.stop();
+        m_plan.clear();
+        setActivity({});
+        return;
+    }
     m_cancelling = true;
     m_transaction->cancel();
     emit progressChanged();
@@ -322,10 +486,34 @@ void Updates::cancel()
 
 void Updates::readReboot()
 {
+    updateReboot();
+    // No Debian, uma correção do kernel pode manter o nome do pacote e do arquivo: só a versão do pacote
+    // mostra que o núcleo em uso é o antigo
+    const QString running = Reboot::runningBuild();
+    if (running.isEmpty())
+        return;
+    auto *p = new QProcess(this);
+    p->setStandardErrorFile(QProcess::nullDevice());
+    connect(p, &QProcess::finished, this, [this, p, running](int code) {
+        p->deleteLater();
+        const QString installed = QString::fromLatin1(p->readAllStandardOutput()).trimmed();
+        const bool old = code == 0 && !installed.isEmpty() && Reboot::compareVersions(installed, running) > 0;
+        if (old != m_rebootKernelBuild) {
+            m_rebootKernelBuild = old;
+            updateReboot();
+        }
+    });
+    connect(p, &QProcess::errorOccurred, p, &QObject::deleteLater);
+    p->start(u"dpkg-query"_s, {u"-W"_s, u"-f=${Version}"_s, u"linux-image-"_s + QSysInfo::kernelVersion()});
+}
+
+void Updates::updateReboot()
+{
     const Reboot::State s = Reboot::check();
     const bool asked = !Reboot::bootId().isEmpty() && m_settings.value("updates/restartBoot").toString() == Reboot::bootId();
-    m_rebootNeeded = s.needed || asked;
+    m_rebootNeeded = s.needed || asked || m_rebootKernelBuild;
     m_rebootReason = !s.kernel.isEmpty() ? tr("O kernel %1 já está instalado e passa a ser usado depois de reiniciar.").arg(s.kernel)
+                   : m_rebootKernelBuild ? tr("Uma correção do kernel já está instalada e passa a ser usada depois de reiniciar.")
                    : !s.packages.isEmpty() ? tr("Para terminar a atualização de: %1.").arg(s.packages.mid(0, 6).join(u", "_s))
                                            : tr("Para terminar atualizações já instaladas.");
     emit rebootChanged();

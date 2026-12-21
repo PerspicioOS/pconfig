@@ -6,7 +6,7 @@ import QtQml.Models
 import Perspicio.UI
 
 // Escolha entre poucas opções: botão com a opção atual, que abre um menu (mesmo desenho do
-// OptionSelector do Vox, do Textus, do Audire e da PStore). O menu só existe depois do primeiro uso.
+// OptionSelector do Vox, do PText, do PMedia e da PStore). O menu só existe depois do primeiro uso.
 PillButton {
     id: selector
 

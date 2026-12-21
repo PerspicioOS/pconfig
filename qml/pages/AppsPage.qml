@@ -19,6 +19,7 @@ Page {
                 readonly property bool none: (info.options ?? []).length === 0
                 anchor: index === 0 ? "defaults" : ""
                 text: info.label ?? ""
+                description: info.others ? qsTr("Alguns formatos abrem com %1.").arg(info.others) : ""
                 available: !none
                 placeholder: none ? qsTr("Nenhum instalado") : qsTr("Escolher…")
                 menuWidth: 300

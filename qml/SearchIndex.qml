@@ -35,7 +35,7 @@ QtObject {
         ["power", "battery", qsTr("Bateria"), qsTr("carga saúde porcentagem")],
         ["power", "profile", qsTr("Modo de energia"), qsTr("economia desempenho equilibrado bateria")],
         ["power", "sleep", qsTr("Suspender e desligar a tela"), qsTr("suspensão dormir inatividade tempo tampa")],
-        ["apps", "defaults", qsTr("Aplicativos padrão"), qsTr("navegador e-mail abrir com terminal")],
+        ["apps", "defaults", qsTr("Aplicativos padrão"), qsTr("navegador e-mail abrir com terminal imagens música vídeos pdf fine vox pimage ptext pmedia ppdf pzip")],
         ["apps", "autostart", qsTr("Iniciar com o sistema"), qsTr("inicialização automática login abrir junto")],
         ["privacy", "lock", qsTr("Bloqueio automático da tela"), qsTr("senha tempo inatividade")],
         ["privacy", "history", qsTr("Histórico de arquivos e aplicativos"), qsTr("recentes limpar apagar rastros")],
@@ -45,7 +45,7 @@ QtObject {
         ["users", "password", qsTr("Trocar a senha"), qsTr("conta login")],
         ["region", "language", qsTr("Idioma"), qsTr("português inglês tradução língua")],
         ["region", "formats", qsTr("Formatos regionais"), qsTr("moeda número data hora país")],
-        ["updates", "check", qsTr("Atualizações do sistema"), qsTr("apt segurança kernel instalar pacotes")],
+        ["updates", "check", qsTr("Atualizações do sistema"), qsTr("apt segurança kernel drivers firmware instalar pacotes")],
         ["updates", "auto", qsTr("Verificação automática de atualizações"), qsTr("diária semanal frequência")],
         ["updates", "history", qsTr("Histórico de atualizações"), qsTr("instalados pacotes data")],
         ["about", "version", qsTr("Versão do sistema"), qsTr("debian plasma kernel wayland qt")]
