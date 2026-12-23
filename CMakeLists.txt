@@ -7,10 +7,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 option(PCONFIG_BUILD_TESTS "Compilar os testes automáticos" ON)
-# A pasta de testes é opcional: sem ela, o aplicativo compila do mesmo jeito
-if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
-    set(PCONFIG_BUILD_TESTS OFF)
-endif()
 
 find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui DBus Qml Quick QuickControls2)
 find_package(KF6Config 6.0 REQUIRED)        # configurações do KDE

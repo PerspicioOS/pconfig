@@ -1,0 +1,6 @@
+find_package(Qt6 6.7 REQUIRED COMPONENTS Test)
+qt_add_executable(tst_pconfig tst_pconfig.cpp)
+target_link_libraries(tst_pconfig PRIVATE pconfigui Qt6::Test)
+add_test(NAME pconfig COMMAND tst_pconfig)
+add_test(NAME ajudante COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/helper.sh $<TARGET_FILE:apt-periodic>)
+set_tests_properties(pconfig PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
