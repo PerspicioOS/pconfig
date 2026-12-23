@@ -1,3 +1,10 @@
+pconfig (0.1.2) unstable; urgency=medium
+
+  * Automated Debian builds and cryptographically verified build
+    provenance.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Wed, 23 Dec 2026 07:58:00 -0300
+
 pconfig (0.1.1) unstable; urgency=medium
 
   * Aplicativos nativos com os nomes atuais: PImage, PText e PMedia.
