@@ -23,7 +23,7 @@ Page {
             strong: true
             text: qsTr("Reinicie o computador para concluir")
             description: Updates.rebootReason
-            PillButton { text: qsTr("Reiniciar…"); primary: true; onClicked: App.promptReboot() }
+            PillButton { text: qsTr("Reiniciar…"); primary: true; enabled: !page.busy; onClicked: restart.open() }
         }
     }
     Card {
@@ -140,7 +140,7 @@ Page {
         target: Updates
         function onPlanReady(p) { plan.data_ = p; plan.open() }
         function onFailed(title, message, text) { problem.title = title; problem.message = message; problem.technical = text; problem.open() }
-        function onInstalled(count) { done.message = count === 1 ? qsTr("1 pacote foi atualizado.") : qsTr("%1 pacotes foram atualizados.").arg(count); done.open() }
+        function onInstalled(count) { done.resultText = count === 1 ? qsTr("1 pacote foi atualizado.") : qsTr("%1 pacotes foram atualizados.").arg(count); done.open() }
     }
     Sheet {
         id: plan
@@ -148,7 +148,7 @@ Page {
         readonly property var added: data_.added ?? []
         readonly property var removed: data_.removed ?? []
         title: data_.count === 1 ? qsTr("Instalar 1 atualização?") : qsTr("Instalar %1 atualizações?").arg(data_.count ?? 0)
-        message: [data_.size > 0 ? qsTr("Até %1 para baixar.").arg(App.bytes(data_.size)) : "", data_.kernel ? qsTr("Inclui o kernel: será preciso reiniciar depois.") : "",
+        message: [data_.size > 0 ? qsTr("Até %1 para baixar.").arg(App.bytes(data_.size)) : "", data_.restart ? qsTr("Inclui componentes do sistema: será preciso reiniciar depois.") : "",
                   qsTr("O sistema pede a senha de administrador, se necessário.")].filter(s => s !== "").join(" ")
         confirmText: removed.length > 0 ? qsTr("Remover e atualizar") : qsTr("Atualizar")
         danger: removed.length > 0
@@ -177,8 +177,23 @@ Page {
     }
     Sheet {
         id: done
+        width: 500
+        property string resultText
         title: qsTr("Atualização concluída")
-        confirmText: ""
-        cancelText: qsTr("Fechar")
+        message: resultText + (Updates.rebootNeeded ? "\n\n" + Updates.rebootReason + " " + qsTr("Salve seu trabalho antes de reiniciar.") : "")
+        confirmText: Updates.rebootNeeded ? qsTr("Reiniciar agora") : ""
+        cancelText: Updates.rebootNeeded ? qsTr("Reiniciar mais tarde") : qsTr("Fechar")
+        confirmEnabled: !page.busy && Updates.rebootNeeded
+        onConfirmed: { close(); Updates.restartNow() }
+    }
+    Sheet {
+        id: restart
+        width: 500
+        title: qsTr("Reiniciar o computador?")
+        message: Updates.rebootReason + " " + qsTr("Salve seu trabalho antes de reiniciar.")
+        confirmText: qsTr("Reiniciar agora")
+        cancelText: qsTr("Reiniciar mais tarde")
+        confirmEnabled: !page.busy && Updates.rebootNeeded
+        onConfirmed: { close(); Updates.restartNow() }
     }
 }

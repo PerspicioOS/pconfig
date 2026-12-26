@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 — 2026-12-26
+
+- Aviso persistente de reinicialização, inclusive para o KWin e sua correção Perspicio.
+- Reconhece componentes críticos instalados como dependência ou fora do PConfig, desde a inicialização atual.
+- Ao concluir uma atualização que exige reinício, permite reiniciar agora ou mais tarde, sem reinício automático.
+
 ## 0.1.2 — 2026-12-23
 
 - Automated Debian builds and cryptographically verified build provenance.

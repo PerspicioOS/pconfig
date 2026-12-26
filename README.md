@@ -1,7 +1,7 @@
 # PConfig
 
 **Perspicio Configuration**: a central de configurações, manutenção e atualizações do **Perspicio OS**
-(versão 0.1.2). C++17, Qt 6, QML e Perspicio UI. Licença MIT.
+(versão 0.1.3). C++17, Qt 6, QML e Perspicio UI. Licença MIT.
 
 ![Aparência](docs/imagens/aparencia.png)
 
@@ -11,7 +11,7 @@ Precisa do Perspicio UI (`qml6-module-perspicio-ui`), já usado pelos outros apl
 
 ```sh
 ./build-deb.sh                          # instala o necessário para compilar e gera o .deb
-sudo apt install ../pconfig_0.1.2_amd64.deb
+sudo apt install ../pconfig_0.1.3_amd64.deb
 ```
 
 Só compilar e testar: `./build.sh`. As Configurações do KDE não são removidas nem alteradas.

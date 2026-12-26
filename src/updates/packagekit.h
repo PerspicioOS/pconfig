@@ -29,6 +29,8 @@ namespace Pk {
 // Valores de packagekit-glib2 (pk-enum.h). Filtros e opções são máscaras: 1 << valor.
 enum Info : uint { Installed = 1, Available = 2, Security = 8, Blocked = 9, Downloading = 10, Updating = 11, Installing = 12, Removing = 13,
                    Obsoleting = 15, Reinstalling = 19, Downgrading = 20 };
+// RequireRestart: sessão, sistema, sessão de segurança ou sistema de segurança.
+constexpr bool requiresRestart(uint type) { return type >= 3 && type <= 6; }
 constexpr qulonglong FilterNone = 1ull << 1;
 constexpr qulonglong FilterInstalled = 1ull << 2;
 constexpr qulonglong FilterNotInstalled = 1ull << 3;

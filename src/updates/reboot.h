@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Perspicio OS
 #pragma once
 
+#include <QDateTime>
 #include <QString>
 #include <QStringList>
 
@@ -20,4 +21,9 @@ QString newerKernel(const QString &running, const QStringList &installed);  // v
 QString runningBuild(const QString &procVersion = QString());
 State check(const QString &root = QString());
 QString bootId();
+QDateTime bootTime(const QString &procStat = QString());
+// Instalações concluídas desde o boot, inclusive via PStore, APT ou dpkg.
+QStringList installedSinceBoot(const QDateTime &since, const QString &logDir = QStringLiteral("/var/log"));
+QStringList criticalPackages(const QStringList &names);
+
 }

@@ -19,10 +19,21 @@ QString Classify::area(const QString &name)
     return kernel.match(name).hasMatch() ? u"kernel"_s : driver.match(name).hasMatch() ? u"driver"_s : u"system"_s;
 }
 
-bool Classify::needsRestart(const QString &name)
+bool Classify::needsRestart(const QString &package)
 {
-    return area(name) == "kernel"_L1 ? !name.startsWith("linux-libc-dev"_L1) && !name.startsWith("linux-headers"_L1)
-                                     : area(name) == "driver"_L1 && !name.startsWith("printer-driver-"_L1);
+    const QString name = package.section(u':', 0, 0);
+    // O compositor e a shell continuam em uso até a próxima sessão. Inclui o
+    // backport distribuído pelo Perspicio, mesmo quando vem como dependência.
+    static const QSet<QString> desktop = {
+        u"perspicio-kwin-fix"_s, u"perspicio-shell"_s,
+        u"kwin"_s, u"kwin-common"_s, u"kwin-data"_s, u"kwin-wayland"_s,
+        u"kwin-x11"_s, u"libkwin6"_s, u"plasma-workspace"_s
+    };
+    if (desktop.contains(name))
+        return true;
+    const QString kind = area(name);
+    return kind == "kernel"_L1 ? !name.startsWith("linux-libc-dev"_L1) && !name.startsWith("linux-headers"_L1)
+                               : kind == "driver"_L1 && !name.startsWith("printer-driver-"_L1);
 }
 
 Classify::Policy Classify::readPolicy(const QString &policy)

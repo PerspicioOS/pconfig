@@ -170,7 +170,7 @@ void PkTransaction::onErrorCode(uint code, const QString &details)
 
 void PkTransaction::onRequireRestart(uint type, const QString &)
 {
-    if (type == 4 || type == 6)
+    if (Pk::requiresRestart(type))
         m_result.restartNeeded = true;
 }
 

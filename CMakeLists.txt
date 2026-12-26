@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(PConfig VERSION 0.1.2 LANGUAGES CXX
+project(PConfig VERSION 0.1.3 LANGUAGES CXX
         DESCRIPTION "Perspicio Configuration - settings, maintenance and updates for Perspicio OS")
 
 set(CMAKE_CXX_STANDARD 17)

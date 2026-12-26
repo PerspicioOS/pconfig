@@ -75,6 +75,7 @@ public:
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void setAutoCheck(int days);        // pede a senha de administrador
     Q_INVOKABLE void loadHistory();
+    Q_INVOKABLE void restartNow();
 
     static int parsePeriodic(const QString &dump, const QString &key);      // saída do apt-config
 
@@ -106,6 +107,7 @@ private:
     void finishInstall(const QStringList &ids, const PkTransaction::Result &result);
     void readReboot();
     void updateReboot();
+    void rememberRestart(const QStringList &packages);
     void readAutoCheck();
 
     QSettings m_settings;
@@ -118,6 +120,8 @@ private:
     QTimer m_retry, m_relist;
     QElapsedTimer m_sinceOwn;           // desde a última operação feita aqui
     QStringList m_heldNames;
+    int m_rebootScanSerial = 0;
+    bool m_restartRequestPending = false;
     RecoveryProvider::Change m_change;
     QString m_error, m_activity, m_status, m_rebootReason;
     QDateTime m_lastCheck;

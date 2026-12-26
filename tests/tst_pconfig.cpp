@@ -36,6 +36,50 @@ private slots:
         QVERIFY(Classify::needsRestart(u"linux-image-amd64"_s) && Classify::needsRestart(u"intel-microcode"_s));
         QVERIFY(!Classify::needsRestart(u"linux-libc-dev"_s) && !Classify::needsRestart(u"openssl"_s) && !Classify::needsRestart(u"printer-driver-hpcups"_s));
     }
+    void desktopRestarts()
+    {
+        for (const QString &name : {u"perspicio-kwin-fix"_s, u"kwin-wayland:amd64"_s, u"kwin-common"_s,
+                                    u"kwin-data"_s, u"libkwin6"_s, u"plasma-workspace"_s, u"perspicio-shell"_s})
+            QVERIFY2(Classify::needsRestart(name), qPrintable(name));
+        for (const QString &name : {u"pconfig"_s, u"pstore"_s, u"pimage"_s, u"qml6-module-perspicio-ui"_s,
+                                    u"perspicio-core"_s, u"linux-headers-amd64:amd64"_s, u"kwin-decoration-example"_s})
+            QVERIFY2(!Classify::needsRestart(name), qPrintable(name));
+        QCOMPARE(Reboot::criticalPackages({u"pconfig"_s, u"perspicio-kwin-fix"_s, u"kwin-wayland:amd64"_s,
+                                          u"kwin-wayland"_s}), (QStringList{u"kwin-wayland"_s, u"perspicio-kwin-fix"_s}));
+        QVERIFY(!Pk::requiresRestart(0) && !Pk::requiresRestart(1) && !Pk::requiresRestart(2));
+        QVERIFY(Pk::requiresRestart(3) && Pk::requiresRestart(4) && Pk::requiresRestart(5) && Pk::requiresRestart(6));
+        QVERIFY(!Pk::requiresRestart(7));
+    }
+    void dpkgRestartLog()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QDateTime boot = QDateTime::currentDateTime().addSecs(-600);
+        const auto at = [&](int seconds, const QByteArray &entry) {
+            return boot.addSecs(seconds).toString(u"yyyy-MM-dd HH:mm:ss"_s).toLatin1() + ' ' + entry + '\n';
+        };
+        const QByteArray log = at(-10, "status installed kwin-x11:amd64 6.3")
+            + at(10, "status unpacked kwin-common:amd64 6.3")
+            + at(20, "status half-configured kwin-data:amd64 6.3")
+            + at(21, "status installed pconfig:amd64 0.1.3")
+            + at(22, "status installed qml6-module-perspicio-ui:amd64 0.1.4")
+            + at(30, "status installed perspicio-kwin-fix:all 0.1.2")
+            + at(31, "status installed perspicio-kwin-fix:all 0.1.2");
+        QFile f(dir.filePath(u"dpkg.log"_s));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        QCOMPARE(f.write(log), log.size());
+        f.close();
+        const gzFile gz = gzopen(qPrintable(dir.filePath(u"dpkg.log.1.gz"_s)), "wb");
+        QVERIFY(gz);
+        const QByteArray rotated = at(1, "status installed kwin-wayland:amd64 6.3");
+        QCOMPARE(gzwrite(gz, rotated.constData(), unsigned(rotated.size())), int(rotated.size()));
+        QCOMPARE(gzclose(gz), Z_OK);
+        QCOMPARE(Reboot::installedSinceBoot(boot, dir.path()), (QStringList{u"kwin-wayland"_s, u"perspicio-kwin-fix"_s}));
+        QVERIFY(Reboot::installedSinceBoot(boot.addSecs(60), dir.path()).isEmpty());
+        QVERIFY(Reboot::installedSinceBoot(QDateTime(), dir.path()).isEmpty());
+        QCOMPARE(Reboot::bootTime(u"cpu 1 2 3\nbtime 1760000000\nprocesses 91\n"_s).toSecsSinceEpoch(), qint64(1760000000));
+        QVERIFY(!Reboot::bootTime(u"invalid"_s).isValid());
+    }
     void securityFixes()
     {
         const QString main = u"        500 http://deb.debian.org/debian trixie/main amd64 Packages\n"_s,

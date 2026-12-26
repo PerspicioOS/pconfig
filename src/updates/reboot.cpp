@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Perspicio OS
 #include "reboot.h"
+#include "classify.h"
 
 #include <QDir>
 #include <QFile>
 #include <QRegularExpression>
 #include <QSysInfo>
+#include <QTimeZone>
+#include <QFileInfo>
+#include <algorithm>
+#include <zlib.h>
 
 using namespace Qt::StringLiterals;
 
@@ -105,4 +110,66 @@ QString Reboot::bootId()
 {
     QFile f(u"/proc/sys/kernel/random/boot_id"_s);
     return f.open(QIODevice::ReadOnly) ? QString::fromLatin1(f.readAll()).trimmed() : QString();
+}
+
+QDateTime Reboot::bootTime(const QString &procStat)
+{
+    QString stat = procStat;
+    if (stat.isNull()) {
+        QFile f(u"/proc/stat"_s);
+        if (f.open(QIODevice::ReadOnly))
+            stat = QString::fromLatin1(f.readAll());
+    }
+    static const QRegularExpression btime(u"^btime ([0-9]+)$"_s, QRegularExpression::MultilineOption);
+    bool ok = false;
+    const qint64 seconds = btime.match(stat).captured(1).toLongLong(&ok);
+    return ok && seconds > 0 ? QDateTime::fromSecsSinceEpoch(seconds, QTimeZone::utc()) : QDateTime();
+}
+
+QStringList Reboot::criticalPackages(const QStringList &names)
+{
+    QStringList result;
+    for (const QString &package : names)
+        if (Classify::needsRestart(package))
+            result.append(package.section(u':', 0, 0));
+    result.removeDuplicates();
+    result.sort();
+    return result;
+}
+
+QStringList Reboot::installedSinceBoot(const QDateTime &since, const QString &logDir)
+{
+    if (!since.isValid())
+        return {};
+    QStringList names;
+    const QDir dir(logDir);
+    static const QRegularExpression filename(u"^dpkg\\.log(?:\\.[0-9]+(?:\\.gz)?)?$"_s);
+    // dpkg escreve hora local e registra o estado "installed" só após configurar.
+    // Lê em fluxo, inclusive logs compactados; nunca bloqueia a interface.
+    for (const QFileInfo &info : dir.entryInfoList({u"dpkg.log*"_s}, QDir::Files)) {
+        if (!filename.match(info.fileName()).hasMatch() || info.lastModified() < since)
+            continue;
+        const gzFile file = ::gzopen(QFile::encodeName(info.filePath()).constData(), "rb");
+        if (!file)
+            continue;
+        char buffer[4096];
+        bool lineStart = true;
+        while (::gzgets(file, buffer, sizeof buffer)) {
+            const QByteArrayView line(buffer);
+            if (lineStart && line.size() > 39 && line.sliced(19).startsWith(" status installed ")) {
+                const qsizetype end = line.indexOf(' ', 37);
+                if (end > 37) {
+                    const QString package = QString::fromLatin1(line.sliced(37, end - 37));
+                    if (Classify::needsRestart(package)) {
+                        const QDateTime date = QDateTime::fromString(QString::fromLatin1(line.first(19)), u"yyyy-MM-dd HH:mm:ss"_s);
+                        if (date.isValid() && date >= since)
+                            names.append(package);
+                    }
+                }
+            }
+            lineStart = line.endsWith('\n');
+        }
+        ::gzclose(file);
+    }
+    return criticalPackages(names);
 }

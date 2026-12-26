@@ -136,6 +136,8 @@ void Updates::onTransactionsChanged(const QStringList &running)
 {
     if (m_waiting && running.isEmpty())
         checkFree(true);
+    if (running.isEmpty() && m_activity.isEmpty())
+        readReboot();
 }
 
 // Outro programa mudou os pacotes ou os catálogos: a lista mostrada ficou velha
@@ -373,10 +375,15 @@ void Updates::prepare(bool securityOnly)
             m_plan = ids;
             m_change = {tr("Atualização do sistema"), changing + removed,
                         std::any_of(needed.cbegin(), needed.cend(), [](const QString &id) { return Classify::area(id.section(u';', 0, 0)) == "kernel"_L1; })};
-            const auto ready = [this, added, removed, count = ids.size()](qreal size) {
+            // A simulação pode não devolver todos os IDs pedidos.
+            QStringList candidates = changing + removed;
+            for (const QString &id : ids)
+                candidates.append(id.section(u';', 0, 0));
+            const bool restart = !Reboot::criticalPackages(candidates).isEmpty();
+            const auto ready = [this, added, removed, restart, count = ids.size()](qreal size) {
                 setActivity({});
                 emit planReady({{u"count"_s, int(count)}, {u"added"_s, added}, {u"removed"_s, removed},
-                                {u"size"_s, size}, {u"kernel"_s, m_change.kernel}});
+                                {u"size"_s, size}, {u"kernel"_s, m_change.kernel}, {u"restart"_s, restart}});
             };
             if (needed.isEmpty())
                 needed = ids;
@@ -447,11 +454,20 @@ void Updates::finishInstall(const QStringList &ids, const PkTransaction::Result 
     if (m_recovery)
         m_recovery->afterChange(m_change, ok);
     // Parte dos pacotes que pedem reinício não avisa o serviço
-    const QStringList changed = m_change.packages;
-    if (r.restartNeeded || (ok && std::any_of(changed.cbegin(), changed.cend(), Classify::needsRestart))) {
-        m_settings.setValue("updates/restartBoot", Reboot::bootId());
-        updateReboot();
+    QStringList changed;
+    if (ok) {
+        changed = m_change.packages;
+        for (const QString &id : ids)
+            changed.append(id.section(u';', 0, 0));
+        for (const PkPackage &p : r.packages)
+            if (p.info == Pk::Installing || p.info == Pk::Updating || p.info == Pk::Reinstalling
+                || p.info == Pk::Downgrading || p.info == Pk::Removing || p.info == Pk::Obsoleting)
+                changed.append(p.name());
     }
+    const QStringList critical = Reboot::criticalPackages(changed);
+    if ((r.ok && r.restartNeeded) || !critical.isEmpty())
+        rememberRestart(critical);
+    readReboot();
     if (ok)
         emit installed(int(ids.size()));
     else if (r.cancelled)
@@ -487,6 +503,15 @@ void Updates::cancel()
 void Updates::readReboot()
 {
     updateReboot();
+    const int serial = ++m_rebootScanSerial;
+    const QPointer<Updates> self(this);
+    QThreadPool::globalInstance()->start([self, serial] {
+        const QStringList packages = Reboot::installedSinceBoot(Reboot::bootTime());
+        QMetaObject::invokeMethod(qApp, [self, serial, packages] {
+            if (self && serial == self->m_rebootScanSerial && !packages.isEmpty())
+                self->rememberRestart(packages);
+        }, Qt::QueuedConnection);
+    });
     // No Debian, uma correção do kernel pode manter o nome do pacote e do arquivo: só a versão do pacote
     // mostra que o núcleo em uso é o antigo
     const QString running = Reboot::runningBuild();
@@ -510,13 +535,76 @@ void Updates::readReboot()
 void Updates::updateReboot()
 {
     const Reboot::State s = Reboot::check();
-    const bool asked = !Reboot::bootId().isEmpty() && m_settings.value("updates/restartBoot").toString() == Reboot::bootId();
-    m_rebootNeeded = s.needed || asked || m_rebootKernelBuild;
-    m_rebootReason = !s.kernel.isEmpty() ? tr("O kernel %1 já está instalado e passa a ser usado depois de reiniciar.").arg(s.kernel)
+    const QString boot = Reboot::bootId();
+    const bool asked = !boot.isEmpty() && m_settings.value("updates/restartBoot").toString() == boot;
+    QStringList packages = s.packages;
+    if (asked)
+        packages += m_settings.value("updates/restartPackages").toStringList();
+    packages.removeDuplicates();
+    const bool needed = s.needed || asked || m_rebootKernelBuild;
+    const QString reason = !needed ? QString()
+                   : !s.kernel.isEmpty() ? tr("O kernel %1 já está instalado e passa a ser usado depois de reiniciar.").arg(s.kernel)
                    : m_rebootKernelBuild ? tr("Uma correção do kernel já está instalada e passa a ser usada depois de reiniciar.")
-                   : !s.packages.isEmpty() ? tr("Para terminar a atualização de: %1.").arg(s.packages.mid(0, 6).join(u", "_s))
-                                           : tr("Para terminar atualizações já instaladas.");
+                   : !packages.isEmpty() ? tr("Para terminar a atualização de: %1.").arg(packages.mid(0, 6).join(u", "_s))
+                                         : tr("Para terminar atualizações já instaladas.");
+    if (needed == m_rebootNeeded && reason == m_rebootReason)
+        return;
+    m_rebootNeeded = needed;
+    m_rebootReason = reason;
     emit rebootChanged();
+}
+
+void Updates::rememberRestart(const QStringList &packages)
+{
+    const QString boot = Reboot::bootId();
+    if (boot.isEmpty())
+        return;
+    QStringList all = packages;
+    if (m_settings.value("updates/restartBoot").toString() == boot)
+        all += m_settings.value("updates/restartPackages").toStringList();
+    all.removeDuplicates();
+    all.sort();
+    if (m_settings.value("updates/restartBoot").toString() != boot
+        || m_settings.value("updates/restartPackages").toStringList() != all) {
+        m_settings.setValue("updates/restartBoot", boot);
+        m_settings.setValue("updates/restartPackages", all);
+        m_settings.sync();
+    }
+    updateReboot();
+}
+
+void Updates::restartNow()
+{
+    if (!m_rebootNeeded || !m_activity.isEmpty() || m_restartRequestPending)
+        return;
+    m_restartRequestPending = true;
+    // Não reinicia enquanto a PStore/PConfig estiver usando o PackageKit.
+    Bus::call(packageKit(), u"GetTransactionList"_s, {}, this, [this](const Bus::Reply &r) {
+        if (!r.ok() || !r.value().toStringList().isEmpty() || !m_activity.isEmpty()) {
+            m_restartRequestPending = false;
+            App::notify(tr("Não foi possível confirmar que as atualizações terminaram. Tente reiniciar mais tarde."));
+            return;
+        }
+        const auto finished = [this](const Bus::Reply &reply) {
+            m_restartRequestPending = false;
+            if (!reply.ok())
+                App::notify(tr("Não foi possível reiniciar: %1").arg(reply.error));
+        };
+        // Mesmo caminho usado pela shell: encerra a sessão antes de reiniciar.
+        Bus::call(Bus::session(u"org.kde.Shutdown"_s, u"/Shutdown"_s, u"org.kde.Shutdown"_s),
+                  u"logoutAndReboot"_s, {}, this, [this, finished](const Bus::Reply &reply) {
+            const QString name = reply.errorName;
+            if (!reply.ok() && (name.endsWith("ServiceUnknown"_L1) || name.endsWith("NameHasNoOwner"_L1)
+                              || name.endsWith("UnknownMethod"_L1) || name.endsWith("UnknownObject"_L1))) {
+                // Em outras sessões, usa a reinicialização normal do logind,
+                // respeitando autorização e inibidores. Nunca usa --force.
+                Bus::call(Bus::system(u"org.freedesktop.login1"_s, u"/org/freedesktop/login1"_s, u"org.freedesktop.login1.Manager"_s),
+                          u"Reboot"_s, {true}, this, finished, true);
+            } else {
+                finished(reply);
+            }
+        });
+    });
 }
 
 int Updates::parsePeriodic(const QString &dump, const QString &key)
