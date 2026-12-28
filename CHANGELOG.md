@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 — 2026-12-28
+
+- Energia: limite de carga, escurecer e bloquear a tela, botão de ligar, tampa com outra tela, bateria
+  fraca, modo por fonte, outros aparelhos e "Voltar ao padrão".
+- Papel de parede integrado à Perspicio Shell via D-Bus, preservando o fluxo do Plasma.
+
 ## 0.1.3 — 2026-12-26
 
 - Aviso persistente de reinicialização, inclusive para o KWin e sua correção Perspicio.

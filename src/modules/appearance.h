@@ -65,5 +65,6 @@ private:
     QVariantList m_schemes, m_wallpapers;
     QString m_scheme, m_accent, m_fontFamily, m_fixedFamily, m_wallpaper;
     bool m_accentFromWallpaper = false, m_blur = true, m_blurSupported = false, m_wallpapersRead = false;
+    quint64 m_wallpaperRequest = 0;
     int m_blurStrength = 15, m_fontSize = 10, m_running = 0;
 };

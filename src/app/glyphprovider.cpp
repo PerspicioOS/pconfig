@@ -111,6 +111,17 @@ QImage GlyphProvider::requestImage(const QString &id, QSize *size, const QSize &
         line({{12, 16}, {12, 20}});
         for (double x : {9.0, 12.0, 15.0})
             line({{x, 8.2}, {x, 10.4}});
+    } else if (name == u"leaf") {
+        path.moveTo(19.5, 4.5);
+        path.cubicTo(8.5, 4.5, 4.5, 9, 6.8, 17.2);
+        path.cubicTo(15, 19.5, 19.5, 15.5, 19.5, 4.5);
+        line({{4.5, 19.5}, {13, 11}});
+    } else if (name == u"gauge") {
+        arc(12, 14, 8.2, -25, 230);
+        line({{12, 14}, {12, 9.2}});
+        dot(12, 14, 1.5);
+    } else if (name == u"bolt") {
+        line({{13.2, 3.5}, {5.5, 13.6}, {11.4, 13.6}, {10.6, 20.5}, {18.5, 10.2}, {12.6, 10.2}, {13.2, 3.5}});
     } else if (name == u"mic") {
         path.addRoundedRect(QRectF(9, 3.5, 6, 11), 3, 3);
         arc(12, 11.5, 6, 180, 180);

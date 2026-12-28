@@ -3,6 +3,7 @@
 #include "modules/applications.h"
 #include "modules/input.h"
 #include "modules/network.h"
+#include "modules/power.h"
 #include "modules/region.h"
 #include "modules/screens.h"
 #include "modules/system.h"
@@ -14,6 +15,8 @@
 #include "updates/updates.h"
 
 #include <QTemporaryDir>
+#include <KConfig>
+#include <KConfigGroup>
 #include <QTest>
 #include <crypt.h>
 #include <zlib.h>
@@ -23,7 +26,83 @@ using namespace Qt::StringLiterals;
 class TestPConfig : public QObject
 {
     Q_OBJECT
+    QTemporaryDir m_home;
 private slots:
+    // Nenhum teste pode ler ou gravar as configurações de quem o executa, nem falar com a sessão
+    void initTestCase()
+    {
+        QVERIFY(m_home.isValid());
+        qputenv("XDG_CONFIG_HOME", m_home.path().toLocal8Bit());
+        qputenv("XDG_CONFIG_DIRS", m_home.filePath(u"sistema"_s).toLocal8Bit());
+        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nao-existe");
+        qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nao-existe");
+        QVERIFY(QDir(m_home.path()).mkpath(u"sistema"_s));
+        QFile f(m_home.filePath(u"sistema/powerdevilrc"_s));        // padrão da distribuição
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write("[Battery][Display]\nTurnOffDisplayIdleTimeoutSec=240\n") > 0);
+    }
+
+    // ---------- Energia ----------
+    void power()
+    {
+        Power p;
+        const QVariantMap ac = p.ac(), battery = p.battery(), general = p.general();
+        QCOMPARE(ac[u"dim"_s].toInt(), 300);
+        QCOMPARE(ac[u"screenOff"_s].toInt(), 600);
+        QCOMPARE(battery[u"screenOff"_s].toInt(), 240);
+        QCOMPARE(ac[u"locked"_s].toInt(), 60);
+        QCOMPARE(ac[u"button"_s].toInt(), int(Power::Ask));
+        QVERIFY(ac[u"lidIgnored"_s].toBool() && !ac[u"lockFirst"_s].toBool());
+        QCOMPARE(general[u"low"_s].toInt(), 10);
+        QCOMPARE(general[u"critical"_s].toInt(), 5);
+        QVERIFY(!p.customized());
+
+        p.setDim(u"AC"_s, 0);
+        p.setScreenOff(u"Battery"_s, 120);
+        p.setLocked(u"AC"_s, 0);
+        p.setLockFirst(u"AC"_s, true);
+        p.setLidIgnored(u"AC"_s, false);
+        p.setButton(u"Battery"_s, Power::Lock);
+        p.setLow(20);
+        p.setCritical(10);
+        p.setCriticalAction(Power::Shutdown);
+        p.setPauseMedia(false);
+        QCOMPARE(p.ac()[u"dim"_s].toInt(), 0);
+        QCOMPARE(p.ac()[u"locked"_s].toInt(), 0);
+        QVERIFY(p.ac()[u"lockFirst"_s].toBool() && !p.ac()[u"lidIgnored"_s].toBool());
+        QVERIFY(p.customized());
+        // Nomes e números que o PowerDevil lê
+        const KConfig file(m_home.filePath(u"powerdevilrc"_s), KConfig::SimpleConfig);
+        const KConfigGroup display = file.group(u"AC"_s).group(u"Display"_s), sleep = file.group(u"Battery"_s).group(u"SuspendAndShutdown"_s);
+        QCOMPARE(display.readEntry("DimDisplayWhenIdle"), u"false"_s);
+        QCOMPARE(display.readEntry("TurnOffDisplayIdleTimeoutWhenLockedSec"), u"0"_s);
+        QCOMPARE(sleep.readEntry("PowerButtonAction"), u"32"_s);
+        QCOMPARE(file.group(u"BatteryManagement"_s).readEntry("BatteryCriticalAction"), u"8"_s);
+
+        // Pedidos sem sentido são ignorados
+        p.setLow(10);                                   // não pode ficar no nível crítico
+        p.setCritical(20);
+        p.setCriticalAction(Power::Lock);
+        p.setButton(u"AC"_s, 4);
+        p.setButton(u"AC"_s, Power::Hibernate);         // este computador não hiberna
+        p.setSleepMode(u"AC"_s, 3);
+        p.setSourceProfile(u"AC"_s, u"inexistente"_s);
+        p.setDim(u"Outra"_s, 60);
+        QCOMPARE(p.general()[u"low"_s].toInt(), 20);
+        QCOMPARE(p.general()[u"critical"_s].toInt(), 10);
+        QCOMPARE(p.general()[u"criticalAction"_s].toInt(), int(Power::Shutdown));
+        QCOMPARE(p.ac()[u"button"_s].toInt(), int(Power::Ask));
+
+        // Volta ao padrão da distribuição e mantém o que não é desta página
+        { KConfig other(m_home.filePath(u"powerdevilrc"_s), KConfig::SimpleConfig); other.group(u"Outro"_s).writeEntry("Fica", 1); QVERIFY(other.sync()); }
+        p.reload();
+        p.restoreDefaults();
+        QVERIFY(!p.customized());
+        QCOMPARE(p.ac(), ac);
+        QCOMPARE(p.battery(), battery);
+        QCOMPARE(p.general(), general);
+        QCOMPARE(KConfig(m_home.filePath(u"powerdevilrc"_s), KConfig::SimpleConfig).group(u"Outro"_s).readEntry("Fica", 0), 1);
+    }
+
     // ---------- Atualizações ----------
     void areas()
     {

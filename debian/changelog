@@ -1,3 +1,13 @@
+pconfig (0.1.4) unstable; urgency=medium
+
+  * Nova página Energia: limite de carga, modo por fonte, escurecer e bloquear
+    a tela, botão de ligar, tampa com outra tela, bateria fraca, outros
+    aparelhos e "Voltar ao padrão".
+  * Integra o papel de parede com a Perspicio Shell, preservando o
+    comportamento do Plasma.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Mon, 28 Dec 2026 12:51:23 -0300
+
 pconfig (0.1.3) unstable; urgency=medium
 
   * Detect restart-requiring desktop updates, including perspicio-kwin-fix.

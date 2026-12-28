@@ -19,6 +19,11 @@
 
 using namespace Qt::StringLiterals;
 
+static Bus::Target shell()
+{
+    return Bus::session(u"org.perspicioos.Shell"_s, u"/Shell"_s, u"org.perspicioos.Shell"_s);
+}
+
 static Bus::Target effects() { return Bus::session(u"org.kde.KWin"_s, u"/Effects"_s, u"org.kde.kwin.Effects"_s); }
 
 Appearance::Appearance(QObject *parent)
@@ -71,19 +76,28 @@ void Appearance::reload()
     m_blur = KdeConfig::group(u"kwinrc"_s, {u"Plugins"_s}).readEntry("blurEnabled", true);
     m_blurStrength = qBound(1, KdeConfig::group(u"kwinrc"_s, {u"Effect-blur"_s}).readEntry("BlurStrength", 15), 15);
 
-    m_wallpaper.clear();
-    KConfig applets(u"plasma-org.kde.plasma.desktop-appletsrc"_s, KConfig::SimpleConfig);
-    const KConfigGroup containments = applets.group(u"Containments"_s);
-    for (const QString &id : containments.groupList()) {
-        const KConfigGroup c = containments.group(id);
-        if (c.readEntry("wallpaperplugin") == "org.kde.image"_L1 && c.readEntry("lastScreen", -1) >= 0)
-            m_wallpaper = c.group(u"Wallpaper"_s).group(u"org.kde.image"_s).group(u"General"_s).readEntry("Image", QString());
+    if (!qEnvironmentVariableIsSet("PERSPICIO_SHELL_SESSION")) {
+        m_wallpaper.clear();
+        KConfig applets(u"plasma-org.kde.plasma.desktop-appletsrc"_s, KConfig::SimpleConfig);
+        const KConfigGroup containments = applets.group(u"Containments"_s);
+        for (const QString &id : containments.groupList()) {
+            const KConfigGroup c = containments.group(id);
+            if (c.readEntry("wallpaperplugin") == "org.kde.image"_L1 && c.readEntry("lastScreen", -1) >= 0)
+                m_wallpaper = c.group(u"Wallpaper"_s).group(u"org.kde.image"_s).group(u"General"_s).readEntry("Image", QString());
+        }
+        if (m_wallpaper.startsWith("file://"_L1))
+            m_wallpaper.remove(0, 7);
+        while (m_wallpaper.size() > 1 && m_wallpaper.endsWith(u'/'))
+            m_wallpaper.chop(1);
     }
-    if (m_wallpaper.startsWith("file://"_L1))
-        m_wallpaper.remove(0, 7);
-    while (m_wallpaper.size() > 1 && m_wallpaper.endsWith(u'/'))
-        m_wallpaper.chop(1);
     emit changed();
+    const quint64 request = ++m_wallpaperRequest;
+    Bus::call(shell(), u"wallpaper"_s, {}, this, [this, request](const Bus::Reply &r) {
+        if (request == m_wallpaperRequest && r.ok()) {
+            m_wallpaper = r.value().toString();
+            emit changed();
+        }
+    });
 }
 
 void Appearance::run(const QString &program, const QStringList &args, const QString &error, const QString &scheme)
@@ -264,10 +278,28 @@ QVariantList Appearance::wallpapers()
 
 void Appearance::setWallpaper(const QString &path)
 {
+    if (busy())
+        return;
     const QFileInfo info(path);
     if (!info.exists() || (info.isFile() && !QImageReader(path).canRead())) {
         App::notify(tr("Este arquivo não é uma imagem que possa ser usada como papel de parede."));
         return;
     }
-    run(u"plasma-apply-wallpaperimage"_s, {info.absoluteFilePath()}, tr("O Plasma não conseguiu trocar o papel de parede."));
+    ++m_wallpaperRequest;
+    ++m_running;
+    emit changed();
+    const QString file = info.absoluteFilePath();
+    Bus::call(shell(), u"setWallpaper"_s, {file}, this, [this, file](const Bus::Reply &r) {
+        --m_running;
+        if (r.ok() && r.value().toBool()) {
+            reload();
+        } else if (!qEnvironmentVariableIsSet("PERSPICIO_SHELL_SESSION")
+                   && (r.errorName == "org.freedesktop.DBus.Error.ServiceUnknown"_L1
+                       || r.errorName == "org.freedesktop.DBus.Error.NameHasNoOwner"_L1)) {
+            run(u"plasma-apply-wallpaperimage"_s, {file}, tr("O Plasma não conseguiu trocar o papel de parede."));
+        } else {
+            App::notify(tr("A Perspicio Shell não conseguiu trocar o papel de parede. Verifique a imagem e a versão da shell."));
+            emit changed();
+        }
+    });
 }

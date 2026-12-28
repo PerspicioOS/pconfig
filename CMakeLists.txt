@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(PConfig VERSION 0.1.3 LANGUAGES CXX
+project(PConfig VERSION 0.1.4 LANGUAGES CXX
         DESCRIPTION "Perspicio Configuration - settings, maintenance and updates for Perspicio OS")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -54,7 +54,7 @@ qt_add_qml_module(pconfigui
         qml/controls/Glyph.qml qml/controls/IconButton.qml qml/controls/Info.qml qml/controls/KdeLink.qml
         qml/controls/Label.qml qml/controls/Modal.qml qml/controls/Note.qml qml/controls/PackageList.qml
         qml/controls/Page.qml qml/controls/Picker.qml qml/controls/Selector.qml qml/controls/Setting.qml
-        qml/controls/Sheet.qml qml/controls/Slide.qml qml/controls/Switch.qml qml/controls/Toggle.qml
+        qml/controls/Sheet.qml qml/controls/Slide.qml qml/controls/Switch.qml qml/controls/Tiles.qml qml/controls/Toggle.qml
         qml/pages/SystemPage.qml qml/pages/AppearancePage.qml qml/pages/NetworkPage.qml qml/pages/BluetoothPage.qml
         qml/pages/SoundPage.qml qml/pages/DisplayPage.qml qml/pages/InputPage.qml qml/pages/PowerPage.qml
         qml/pages/AppsPage.qml qml/pages/PrivacyPage.qml qml/pages/UsersPage.qml qml/pages/RegionPage.qml

@@ -42,4 +42,14 @@ inline bool remove(const QString &file, const QStringList &path, const char *key
     g.deleteEntry(key, KConfig::Notify);
     return g.sync();
 }
+
+// Esquece a escolha da pessoa: volta a valer o padrão do sistema (/etc/xdg), se houver, ou o do programa
+inline bool revert(const QString &file, const QStringList &path, const char *key)
+{
+    KConfigGroup g = group(file, path);
+    if (g.isEntryImmutable(key))
+        return true;                // já está no valor do sistema
+    g.revertToDefault(key, KConfig::Notify);
+    return g.sync();
+}
 }
